@@ -22,5 +22,13 @@ export default defineConfig({
   build: {
     outDir: 'dist/client',
     sourcemap: false,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'react-vendor': ['react', 'react-dom'],
+          'icons-vendor': ['lucide-react'],
+        },
+      },
+    },
   },
 });

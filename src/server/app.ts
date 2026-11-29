@@ -51,9 +51,18 @@ export function createApp(): express.Express {
           formAction: ["'self'"],
         },
       },
+      frameguard: { action: 'deny' },
       crossOriginEmbedderPolicy: false,
     })
   );
+
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader(
+      'Permissions-Policy',
+      'geolocation=(), microphone=(), camera=(), payment=(), usb=()'
+    );
+    next();
+  });
 
   app.use(
     cors({

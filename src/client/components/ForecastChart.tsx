@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import type { KeyboardEvent } from 'react';
 import { Clock, Table2, TrendingUp } from 'lucide-react';
 import type { HourlyForecastPoint, OutdoorWindow } from '@shared/types';
 
@@ -23,6 +24,7 @@ export function ForecastChart({ hourlyForecast, bestOutdoorWindow }: ForecastCha
   const points = hourlyForecast.slice(0, 24);
   const [activeIndex, setActiveIndex] = useState<number>(0);
   const [showTable, setShowTable] = useState<boolean>(false);
+  const pointRefs = useRef<Array<SVGCircleElement | null>>([]);
 
   if (points.length === 0) {
     return (
@@ -69,6 +71,29 @@ export function ForecastChart({ hourlyForecast, bestOutdoorWindow }: ForecastCha
 
   const safeIdx = Math.min(activeIndex, points.length - 1);
   const activePoint = points[safeIdx]!;
+
+  const handlePointKeyDown = (event: KeyboardEvent<SVGCircleElement>, idx: number) => {
+    let nextIdx: number | null = null;
+    if (event.key === 'ArrowRight') {
+      nextIdx = Math.min(points.length - 1, idx + 1);
+    } else if (event.key === 'ArrowLeft') {
+      nextIdx = Math.max(0, idx - 1);
+    } else if (event.key === 'Home') {
+      nextIdx = 0;
+    } else if (event.key === 'End') {
+      nextIdx = points.length - 1;
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      setActiveIndex(idx);
+      return;
+    }
+
+    if (nextIdx !== null) {
+      event.preventDefault();
+      setActiveIndex(nextIdx);
+      pointRefs.current[nextIdx]?.focus();
+    }
+  };
 
   return (
     <section className="card" aria-labelledby="forecast-heading">
@@ -183,6 +208,9 @@ export function ForecastChart({ hourlyForecast, bestOutdoorWindow }: ForecastCha
             return (
               <g key={pt.time}>
                 <circle
+                  ref={(el) => {
+                    pointRefs.current[idx] = el;
+                  }}
                   cx={cx}
                   cy={cy}
                   r={isSelected ? 6 : 4}
@@ -195,6 +223,7 @@ export function ForecastChart({ hourlyForecast, bestOutdoorWindow }: ForecastCha
                   onMouseEnter={() => setActiveIndex(idx)}
                   onFocus={() => setActiveIndex(idx)}
                   onClick={() => setActiveIndex(idx)}
+                  onKeyDown={(e) => handlePointKeyDown(e, idx)}
                   style={{ cursor: 'pointer' }}
                 />
                 {idx % 4 === 0 && (

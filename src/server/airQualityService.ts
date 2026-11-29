@@ -169,10 +169,36 @@ interface OpenMeteoAirQualityResponse {
  */
 function assertAllowedUrl(rawUrl: string): URL {
   const parsed = new URL(rawUrl);
-  if (parsed.protocol !== 'https:' || !ALLOWED_EXTERNAL_HOSTS.has(parsed.hostname)) {
+  const hasCredentials = Boolean(parsed.username || parsed.password);
+  const hasDisallowedPort = parsed.port !== '' && parsed.port !== '443';
+  if (
+    parsed.protocol !== 'https:' ||
+    !ALLOWED_EXTERNAL_HOSTS.has(parsed.hostname) ||
+    hasCredentials ||
+    hasDisallowedPort
+  ) {
     throw new Error(`Blocked outbound request to disallowed host: ${parsed.hostname}`);
   }
   return parsed;
+}
+
+/**
+ * Execute an SSRF-hardened GET request against an allowlisted HTTPS endpoint.
+ */
+async function fetchAllowlistedJson<T>(endpoint: URL, label: string): Promise<T> {
+  const safeUrl = assertAllowedUrl(endpoint.toString());
+  const response = await fetch(safeUrl.toString(), {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+    redirect: 'error',
+    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+  });
+
+  if (!response.ok) {
+    throw new Error(`${label} upstream responded with ${response.status}`);
+  }
+
+  return (await response.json()) as T;
 }
 
 function safeNumber(value: number | null | undefined, fallback = 0): number {
@@ -205,18 +231,7 @@ export async function searchCities(query: string): Promise<CityLocation[]> {
   endpoint.searchParams.set('format', 'json');
 
   try {
-    const safeUrl = assertAllowedUrl(endpoint.toString());
-    const response = await fetch(safeUrl.toString(), {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-    });
-
-    if (!response.ok) {
-      throw new Error(`Geocoding upstream responded with ${response.status}`);
-    }
-
-    const data = (await response.json()) as OpenMeteoGeocodingResponse;
+    const data = await fetchAllowlistedJson<OpenMeteoGeocodingResponse>(endpoint, 'Geocoding');
     const rawResults = Array.isArray(data.results) ? data.results : [];
 
     const cities: CityLocation[] = rawResults
@@ -366,18 +381,7 @@ export async function getAirQuality(location: CityLocation): Promise<AirQualityR
   endpoint.searchParams.set('forecast_days', '2');
 
   try {
-    const safeUrl = assertAllowedUrl(endpoint.toString());
-    const response = await fetch(safeUrl.toString(), {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-    });
-
-    if (!response.ok) {
-      throw new Error(`Air quality upstream responded with ${response.status}`);
-    }
-
-    const data = (await response.json()) as OpenMeteoAirQualityResponse;
+    const data = await fetchAllowlistedJson<OpenMeteoAirQualityResponse>(endpoint, 'Air quality');
     if (!data.current) {
       throw new Error('Air quality upstream payload missing current block');
     }

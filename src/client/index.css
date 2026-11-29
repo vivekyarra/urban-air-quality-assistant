@@ -570,6 +570,7 @@ textarea {
   min-width: 480px;
   height: auto;
   display: block;
+  overflow: visible;
 }
 
 .chart-tooltip {

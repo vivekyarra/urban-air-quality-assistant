@@ -129,7 +129,7 @@ describe('Express API integration tests', () => {
       service: 'urban-air-quality-assistant',
     });
     expect(res.headers['x-content-type-options']).toBe('nosniff');
-    expect(res.headers['x-frame-options']).toBe('SAMEORIGIN');
+    expect(res.headers['x-frame-options']).toBe('DENY');
     expect(res.headers['x-powered-by']).toBeUndefined();
   });
 

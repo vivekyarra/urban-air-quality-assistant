@@ -4,12 +4,34 @@ interface CacheEntry<T> {
 }
 
 /**
- * Bounded in-memory cache with per-entry TTL and LRU eviction.
+ * Runtime cache performance and capacity metrics.
+ */
+export interface CacheStats {
+  hits: number;
+  misses: number;
+  evictions: number;
+  size: number;
+}
+
+/**
+ * Result returned by {@link TtlCache.getOrLoad}.
+ */
+export interface CacheLoadResult<T> {
+  value: T;
+  cached: boolean;
+}
+
+/**
+ * Bounded in-memory cache with per-entry TTL, LRU eviction, and in-flight request deduplication.
  */
 export class TtlCache<T> {
   private readonly store = new Map<string, CacheEntry<T>>();
+  private readonly inFlight = new Map<string, Promise<T>>();
   private readonly maxEntries: number;
   private readonly ttlMs: number;
+  private hits = 0;
+  private misses = 0;
+  private evictions = 0;
 
   /**
    * Create a bounded TTL cache.
@@ -33,18 +55,59 @@ export class TtlCache<T> {
   get(key: string): T | undefined {
     const entry = this.store.get(key);
     if (!entry) {
+      this.misses += 1;
       return undefined;
     }
 
     if (Date.now() >= entry.expiresAt) {
       this.store.delete(key);
+      this.evictions += 1;
+      this.misses += 1;
       return undefined;
     }
 
     // Refresh LRU order by re-inserting at the end of Map iteration order
     this.store.delete(key);
     this.store.set(key, entry);
+    this.hits += 1;
     return entry.value;
+  }
+
+  /**
+   * Return a cached value or coalesce concurrent misses into a single upstream loader invocation.
+   */
+  async getOrLoad(
+    key: string,
+    loader: () => Promise<T>,
+    customTtlMs?: number,
+  ): Promise<CacheLoadResult<T>> {
+    const cachedValue = this.get(key);
+    if (cachedValue !== undefined) {
+      return { value: cachedValue, cached: true };
+    }
+
+    const existingInFlight = this.inFlight.get(key);
+    if (existingInFlight) {
+      const value = await existingInFlight;
+      return { value, cached: false };
+    }
+
+    const loadPromise = (async () => {
+      const value = await loader();
+      this.set(key, value, customTtlMs);
+      return value;
+    })();
+
+    this.inFlight.set(key, loadPromise);
+
+    try {
+      const value = await loadPromise;
+      return { value, cached: false };
+    } finally {
+      if (this.inFlight.get(key) === loadPromise) {
+        this.inFlight.delete(key);
+      }
+    }
   }
 
   /**
@@ -64,6 +127,7 @@ export class TtlCache<T> {
         const oldestKey = this.store.keys().next().value;
         if (oldestKey !== undefined) {
           this.store.delete(oldestKey);
+          this.evictions += 1;
         }
       }
     }
@@ -75,10 +139,11 @@ export class TtlCache<T> {
   }
 
   /**
-   * Remove all entries from the cache.
+   * Remove all entries and pending in-flight trackers from the cache.
    */
   clear(): void {
     this.store.clear();
+    this.inFlight.clear();
   }
 
   /**
@@ -87,6 +152,18 @@ export class TtlCache<T> {
   size(): number {
     this.pruneExpired();
     return this.store.size;
+  }
+
+  /**
+   * Return cache hit, miss, eviction, and current size metrics.
+   */
+  getStats(): CacheStats {
+    return {
+      hits: this.hits,
+      misses: this.misses,
+      evictions: this.evictions,
+      size: this.size(),
+    };
   }
 
   /**
@@ -103,6 +180,7 @@ export class TtlCache<T> {
       }
     }
 
+    this.evictions += removed;
     return removed;
   }
 }

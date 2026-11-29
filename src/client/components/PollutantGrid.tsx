@@ -86,9 +86,10 @@ export function PollutantGrid({ pollutants }: PollutantGridProps) {
                 className="progress-track"
                 role="progressbar"
                 aria-label={`${item.formula} percentage of WHO 2021 guideline`}
-                aria-valuenow={item.percentOfWhoLimit}
+                aria-valuenow={clampedPercent}
                 aria-valuemin={0}
                 aria-valuemax={200}
+                aria-valuetext={`${item.percentOfWhoLimit}% of WHO 2021 guideline (${meta.label})`}
               >
                 <div
                   className="progress-fill"

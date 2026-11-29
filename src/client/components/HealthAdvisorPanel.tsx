@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import type { KeyboardEvent } from 'react';
 import {
   AlertTriangle,
@@ -46,6 +47,7 @@ export function HealthAdvisorPanel({
   selectedProfile,
   onSelectProfile,
 }: HealthAdvisorPanelProps) {
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const activeAdvisory =
     advisories.find((a) => a.profile === selectedProfile) ?? advisories[0];
 
@@ -68,6 +70,7 @@ export function HealthAdvisorPanel({
     const nextAdvisory = advisories[nextIndex];
     if (nextAdvisory) {
       onSelectProfile(nextAdvisory.profile);
+      tabRefs.current[nextIndex]?.focus();
     }
   };
 
@@ -98,6 +101,9 @@ export function HealthAdvisorPanel({
           return (
             <button
               key={advisory.profile}
+              ref={(el) => {
+                tabRefs.current[index] = el;
+              }}
               type="button"
               role="tab"
               id={`tab-${advisory.profile}`}
@@ -118,6 +124,7 @@ export function HealthAdvisorPanel({
         role="tabpanel"
         id={`panel-${activeAdvisory.profile}`}
         aria-labelledby={`tab-${activeAdvisory.profile}`}
+        tabIndex={0}
         className="advisor-box"
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>

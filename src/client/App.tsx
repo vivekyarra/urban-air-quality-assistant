@@ -2,6 +2,7 @@ import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from 're
 import {
   AlertCircle,
   Compass,
+  Download,
   MapPin,
   Moon,
   RefreshCw,
@@ -269,6 +270,48 @@ export function App() {
     setPinnedReports((prev) => prev.filter((item) => item.location.id !== cityId));
   };
 
+  const handleExportReport = () => {
+    if (!report) return;
+
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      standard: 'US EPA AQI & WHO 2021 Air Quality Guidelines',
+      activeRiskProfile: selectedProfile,
+      location: report.location,
+      timestamp: report.timestamp,
+      source: report.source,
+      usAqi: report.usAqi,
+      europeanAqi: report.europeanAqi,
+      category: report.category,
+      dominantPollutant: report.dominantPollutant,
+      uvIndex: report.uvIndex,
+      bestOutdoorWindow: report.bestOutdoorWindow,
+      pollutants: report.pollutants,
+      advisories: report.advisories,
+      hourlyForecast: report.hourlyForecast,
+    };
+
+    const citySlug =
+      report.location.name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || 'city';
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const objectUrl = URL.createObjectURL(blob);
+
+    try {
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = `aeropulse-${citySlug}-aqi-report.json`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setAnnouncement(`Exported JSON air quality report for ${report.location.name}.`);
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  };
+
   const handleGenerateBriefing = async () => {
     if (!report) return;
     aiAbortRef.current?.abort();
@@ -359,6 +402,15 @@ export function App() {
             </div>
 
             <div className="header-controls">
+              <button
+                type="button"
+                className="btn"
+                onClick={handleExportReport}
+                disabled={!report}
+              >
+                <Download size={15} aria-hidden="true" />
+                Export Report (JSON)
+              </button>
               <button
                 type="button"
                 className="btn"

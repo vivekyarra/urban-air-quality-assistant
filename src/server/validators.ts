@@ -3,6 +3,30 @@ import { classifyUsAqi } from '../shared/aqi.js';
 import type { AirQualityReport } from '../shared/types.js';
 
 /**
+ * Strip ASCII C0/C1 control characters and collapse runs of whitespace.
+ */
+export function sanitizeControlChars(value: string): string {
+  return value
+    .replace(/[\u0000-\u001F\u007F-\u009F]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const safeLocationLabelSchema = z
+  .string()
+  .transform(sanitizeControlChars)
+  .pipe(
+    z
+      .string()
+      .min(1)
+      .max(100)
+      .regex(/^[^<>]*$/, 'Contains disallowed characters')
+  );
+
+const nonEmptyNumericParam = (schema: z.ZodNumber) =>
+  z.preprocess((val) => (typeof val === 'string' && val.trim() === '' ? NaN : val), schema);
+
+/**
  * Supported urban population risk profiles.
  */
 export const riskProfileSchema = z.enum([
@@ -22,12 +46,26 @@ export const pollutantKeySchema = z.enum(['pm2_5', 'pm10', 'no2', 'o3', 'so2', '
  * Query parameter validation for GET /api/air-quality.
  */
 export const airQualityQuerySchema = z.object({
-  lat: z.coerce.number().finite().min(-90, 'Latitude must be >= -90').max(90, 'Latitude must be <= 90'),
-  lon: z.coerce.number().finite().min(-180, 'Longitude must be >= -180').max(180, 'Longitude must be <= 180'),
-  name: z.string().trim().min(1).max(100).optional(),
-  country: z.string().trim().min(1).max(100).optional(),
-  admin1: z.string().trim().min(1).max(100).optional(),
-  timezone: z.string().trim().min(1).max(64).optional(),
+  lat: nonEmptyNumericParam(
+    z.coerce.number().finite().min(-90, 'Latitude must be >= -90').max(90, 'Latitude must be <= 90')
+  ),
+  lon: nonEmptyNumericParam(
+    z.coerce.number().finite().min(-180, 'Longitude must be >= -180').max(180, 'Longitude must be <= 180')
+  ),
+  name: safeLocationLabelSchema.optional(),
+  country: safeLocationLabelSchema.optional(),
+  admin1: safeLocationLabelSchema.optional(),
+  timezone: z
+    .string()
+    .transform(sanitizeControlChars)
+    .pipe(
+      z
+        .string()
+        .min(1)
+        .max(64)
+        .regex(/^[A-Za-z0-9_/+ -]+$/, 'Timezone contains unsupported characters')
+    )
+    .optional(),
 });
 
 /**
@@ -36,20 +74,25 @@ export const airQualityQuerySchema = z.object({
 export const citySearchQuerySchema = z.object({
   q: z
     .string()
-    .trim()
-    .min(2, 'Search query must be at least 2 characters')
-    .max(80, 'Search query must be at most 80 characters')
-    .regex(/^[\p{L}\p{N}\s,.'-]+$/u, 'Search query contains unsupported characters'),
+    .transform(sanitizeControlChars)
+    .pipe(
+      z
+        .string()
+        .min(2, 'Search query must be at least 2 characters')
+        .max(80, 'Search query must be at most 80 characters')
+        .regex(/^[\p{L}\p{N}\s,.'-]+$/u, 'Search query contains unsupported characters')
+        .refine((val) => !val.includes('..'), 'Search query contains unsupported sequence')
+    ),
 });
 
 const cityLocationSchema = z.object({
-  id: z.string().trim().min(1).max(120),
-  name: z.string().trim().min(1).max(100),
-  country: z.string().trim().min(1).max(100),
-  admin1: z.string().trim().min(1).max(100).optional(),
+  id: z.string().transform(sanitizeControlChars).pipe(z.string().min(1).max(120)),
+  name: safeLocationLabelSchema,
+  country: safeLocationLabelSchema,
+  admin1: safeLocationLabelSchema.optional(),
   latitude: z.number().finite().min(-90).max(90),
   longitude: z.number().finite().min(-180).max(180),
-  timezone: z.string().trim().min(1).max(64).optional(),
+  timezone: z.string().transform(sanitizeControlChars).pipe(z.string().min(1).max(64)).optional(),
 });
 
 const pollutantReadingSchema = z.object({
@@ -137,14 +180,17 @@ export const reportPayloadSchema = z
 
 const chatHistoryItemSchema = z.object({
   role: z.enum(['user', 'assistant']),
-  content: z.string().trim().min(1).max(1500),
+  content: z.string().transform(sanitizeControlChars).pipe(z.string().min(1).max(1500)),
 });
 
 /**
  * Request body validation for POST /api/ai/chat.
  */
 export const aiChatBodySchema = z.object({
-  message: z.string().trim().min(1, 'Message cannot be empty').max(600, 'Message must be 600 characters or fewer'),
+  message: z
+    .string()
+    .transform(sanitizeControlChars)
+    .pipe(z.string().min(1, 'Message cannot be empty').max(600, 'Message must be 600 characters or fewer')),
   profile: riskProfileSchema,
   report: reportPayloadSchema,
   history: z.array(chatHistoryItemSchema).max(10).optional(),
